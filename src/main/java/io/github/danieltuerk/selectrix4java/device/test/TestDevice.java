@@ -7,6 +7,8 @@ import io.github.danieltuerk.selectrix4java.device.AbstractDevice;
 import io.github.danieltuerk.selectrix4java.device.DeviceAccessException;
 
 import java.util.Arrays;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Simple test device which mock a connection. The bus is simulated by the {@link
@@ -32,6 +34,16 @@ public class TestDevice extends AbstractDevice {
      * Simulated system format.
      */
     private SYSTEM_FORMAT actualSystemFormat = SYSTEM_FORMAT.ONLY_SX1;
+
+    /**
+     * Parameters of the simulated SX2 decoder, unknown parameters are zero. Preset with the address 1001 and the
+     * identification of a Doehler &amp; Haass DH16A.
+     */
+    private final Map<Integer, Byte> sx2Parameters = new ConcurrentHashMap<>(Map.of(
+            1, (byte) 1,
+            2, (byte) 10,
+            101, (byte) 97,
+            102, (byte) 160));
 
     /**
      * Create test device with the given id.
@@ -131,7 +143,19 @@ public class TestDevice extends AbstractDevice {
         if (data.length > 1 && data[1] == (byte) 0xC1) {
             return Arrays.copyOf(new byte[]{0x02, 0x01, 0x5D}, expectedLength);
         }
+        // read and write of a SX2 parameter
+        if (data.length == 5 && data[1] == (byte) 0xC2) {
+            var value = sx2Parameters.getOrDefault(sx2Parameter(data), (byte) 0);
+            return Arrays.copyOf(new byte[]{0x01, value}, expectedLength);
+        }
+        if (data.length == 5 && data[1] == (byte) 0xCA) {
+            sx2Parameters.put(sx2Parameter(data), data[4]);
+        }
         // everything else: success
         return new byte[expectedLength];
+    }
+
+    private static int sx2Parameter(byte[] command) {
+        return command[2] * 100 + command[3];
     }
 }

@@ -23,6 +23,11 @@ public interface Programmer {
     Sx1Programmer sx1();
 
     /**
+     * @return access to decoders in the SX2 format
+     */
+    Sx2Programmer sx2();
+
+    /**
      * @return {@code true} while the programmer mode is enabled and the bus communication is paused
      */
     boolean isModeEnabled();

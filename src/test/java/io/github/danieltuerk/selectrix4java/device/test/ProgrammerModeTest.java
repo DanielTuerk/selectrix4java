@@ -43,6 +43,17 @@ public class ProgrammerModeTest {
     }
 
     @Test
+    public void writtenSx2ParameterCanBeRead() throws DeviceAccessException {
+        var sx2 = device.programmer().sx2();
+        Assert.assertEquals(10, sx2.read(2));
+
+        sx2.write(401, 200);
+
+        Assert.assertEquals(200, sx2.read(401));
+        Assert.assertTrue(device.programmer().isModeEnabled());
+    }
+
+    @Test
     public void invalidValuesDontEnableMode() throws DeviceAccessException {
         Assert.assertThrows(IllegalArgumentException.class,
                 () -> device.programmer().sx1().write(FACTORY_SETTINGS.withAddress(0)));
