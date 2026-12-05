@@ -517,9 +517,16 @@ public abstract class AbstractDevice implements Device, IsRecordable {
 
         private final Sx1Programmer sx1 = new FccSx1Programmer(AbstractDevice.this::executeInProgrammerMode);
 
+        private final Sx2Programmer sx2 = new FccSx2Programmer(AbstractDevice.this::executeInProgrammerMode);
+
         @Override
         public Sx1Programmer sx1() {
             return sx1;
+        }
+
+        @Override
+        public Sx2Programmer sx2() {
+            return sx2;
         }
 
         @Override
