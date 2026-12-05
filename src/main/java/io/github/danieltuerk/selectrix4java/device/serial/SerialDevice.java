@@ -8,6 +8,7 @@ import io.github.danieltuerk.selectrix4java.bus.BusDataDispatcher;
 import io.github.danieltuerk.selectrix4java.data.BusDataChannel;
 import io.github.danieltuerk.selectrix4java.device.AbstractDevice;
 import io.github.danieltuerk.selectrix4java.device.DeviceAccessException;
+import io.github.danieltuerk.selectrix4java.device.ProgrammerException;
 import io.github.danieltuerk.selectrix4java.device.RailVoltageListener;
 import io.github.danieltuerk.selectrix4java.device.serial.ffm.Parity;
 import io.github.danieltuerk.selectrix4java.device.serial.ffm.SerialConfig;
@@ -20,6 +21,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.InputStreamReader;
 import java.math.BigInteger;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Scanner;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -49,6 +51,11 @@ public class SerialDevice extends AbstractDevice {
      * Default baud rate for the Staerz Interface.
      */
     public static final int DEFAULT_BAUD_RATE_STAERZ_INTERFACE = 19200;
+    /**
+     * Timeout in ms for the reply of a programmer command.
+     */
+    private static final int PROGRAMMER_TIMEOUT_MS = 5000;
+    private static final byte[] LEAVE_PROGRAMMER_MODE = {(byte) 0x83, 0, 0, 0, 0};
 
     /**
      * OS port for the device to handle the I/O operations.
@@ -233,6 +240,47 @@ public class SerialDevice extends AbstractDevice {
     public SYSTEM_FORMAT getActualSystemFormat() throws DeviceAccessException {
         BigInteger wrappedData = BigInteger.valueOf(getBusAddress(0, (byte) 110).getData());
         return convertSystemFormat(wrappedData.clearBit(5).clearBit(6).clearBit(7).intValue() & 0xff);
+    }
+
+    @Override
+    protected byte[] sendProgrammerCommand(byte[] data, int expectedLength) throws DeviceAccessException {
+        return executeExclusive(() -> writeAndAwaitReply(data, expectedLength));
+    }
+
+    @Override
+    protected void tearDownProgrammerMode() throws DeviceAccessException {
+        var reply = executeExclusive(() -> writeAndAwaitReply(LEAVE_PROGRAMMER_MODE, 3));
+        if (!Arrays.equals(reply, new byte[3])) {
+            throw new ProgrammerException("can't leave the programmer mode, reply: %s"
+                    .formatted(Arrays.toString(ByteUtil.toUnsigned(reply))));
+        }
+    }
+
+    private byte[] writeAndAwaitReply(byte[] data, int expectedLength) throws ProgrammerException {
+        discardPendingInput();
+
+        log.debug("programmer write: {}", ByteUtil.toUnsigned(data));
+        serialPort.write(data);
+
+        var buf = new byte[expectedLength];
+        int reply = serialPort.read(buf, PROGRAMMER_TIMEOUT_MS);
+        if (reply != expectedLength) {
+            throw new ProgrammerException("incomplete programmer reply: received %d of %d bytes"
+                    .formatted(reply, expectedLength));
+        }
+        log.debug("programmer reply: {}", ByteUtil.toUnsigned(buf));
+        return buf;
+    }
+
+    /**
+     * Drop bytes of a late reply, which would otherwise be taken as the answer of the next command.
+     */
+    private void discardPendingInput() {
+        var buf = new byte[256];
+        int discarded = serialPort.readNonBlocking(buf);
+        if (discarded > 0) {
+            log.warn("discarded {} pending bytes", discarded);
+        }
     }
 
     @Override

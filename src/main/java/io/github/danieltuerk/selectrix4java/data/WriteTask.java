@@ -1,11 +1,11 @@
 package io.github.danieltuerk.selectrix4java.data;
 
+import io.github.danieltuerk.selectrix4java.device.serial.ByteUtil;
 import io.github.danieltuerk.selectrix4java.device.serial.SerialPort;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import java.util.Arrays;
-import java.util.stream.IntStream;
 
 /**
  * Write data to the {@link java.io.OutputStream} of the connected device.
@@ -39,7 +39,7 @@ public class WriteTask extends AbstractSerialAccessTask {
             log.error("invalid data to send!");
             return false;
         }
-        log.debug("write: {}", IntStream.range(0, data.length).map(i -> Byte.toUnsignedInt(data[i])).toArray());
+        log.debug("write: {}", ByteUtil.toUnsigned(data));
         getSerialPort().write(data);
 
         var buf = new byte[expectedAnswer.length];

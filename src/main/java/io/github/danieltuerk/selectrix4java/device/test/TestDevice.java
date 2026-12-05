@@ -6,6 +6,8 @@ import io.github.danieltuerk.selectrix4java.data.BusDataChannel;
 import io.github.danieltuerk.selectrix4java.device.AbstractDevice;
 import io.github.danieltuerk.selectrix4java.device.DeviceAccessException;
 
+import java.util.Arrays;
+
 /**
  * Simple test device which mock a connection. The bus is simulated by the {@link
  * TestSerialPort} for read and write operations.
@@ -75,6 +77,11 @@ public class TestDevice extends AbstractDevice {
     }
 
     @Override
+    protected void tearDownProgrammerMode() throws DeviceAccessException {
+        // the simulated central unit always leaves the mode
+    }
+
+    @Override
     public boolean getRailVoltage() {
         return railvoltage;
     }
@@ -116,5 +123,15 @@ public class TestDevice extends AbstractDevice {
     @Override
     public String toString() {
         return "TestDevice{deviceId=%s, connected=%s}".formatted(getDeviceId(), connected);
+    }
+
+    @Override
+    protected byte[] sendProgrammerCommand(byte[] data, int expectedLength) {
+        // read of a SX1 decoder: reply the factory settings (address 01, one part stop, vmax 5, afb 3, impulse 2)
+        if (data.length > 1 && data[1] == (byte) 0xC1) {
+            return Arrays.copyOf(new byte[]{0x02, 0x01, 0x5D}, expectedLength);
+        }
+        // everything else: success
+        return new byte[expectedLength];
     }
 }
