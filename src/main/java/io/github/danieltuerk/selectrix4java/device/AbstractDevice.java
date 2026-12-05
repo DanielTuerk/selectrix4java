@@ -25,6 +25,7 @@ import java.util.concurrent.Callable;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * The device implementation manage the connection.
@@ -80,6 +81,26 @@ public abstract class AbstractDevice implements Device, IsRecordable {
     private final Queue<SystemFormatListener> systemFormatListeners = new ConcurrentLinkedQueue<>();
 
     /**
+     * Flag for active programmer mode. This mode pause the default bus channel communication.
+     */
+    private final AtomicBoolean programmerModeEnabled = new AtomicBoolean(false);
+
+    /**
+     * Guards the programmer mode changes and commands, so that no command can run while the mode is torn down.
+     * Separate from the device monitor to not block the bus access during a long-running programmer command.
+     */
+    private final Object programmerLock = new Object();
+
+    /**
+     * Registered listener of {@link Programmer.ModeListener}.
+     * Usage of {@link java.util.Queue} for synchronization to
+     * remove listener while event handling is in progress.
+     */
+    private final Queue<Programmer.ModeListener> programmerModeListeners = new ConcurrentLinkedQueue<>();
+
+    private final Programmer programmer = new DeviceProgrammer();
+
+    /**
      * Create new device without an established connection.
      */
     protected AbstractDevice() {
@@ -109,6 +130,8 @@ public abstract class AbstractDevice implements Device, IsRecordable {
     @Override
     public void connect() throws DeviceAccessException {
         log.info("connect device");
+        // the new channel isn't paused, e.g. after a lost connection while the programmer mode was active
+        resetProgrammerMode();
         try {
             busDataChannel = doConnect(busDataDispatcher);
         } catch (Exception e) {
@@ -189,6 +212,7 @@ public abstract class AbstractDevice implements Device, IsRecordable {
      */
     @Override
     public void disconnect() {
+        leaveProgrammerModeBeforeDisconnect();
         log.debug("close channel");
         if (busDataChannel != null) {
             busDataChannel.shutdownNow();
@@ -415,4 +439,115 @@ public abstract class AbstractDevice implements Device, IsRecordable {
     public boolean isRecording() {
         return busDataRecorder.isRunning();
     }
+
+    @Override
+    public Programmer programmer() {
+        return programmer;
+    }
+
+    private byte[] executeInProgrammerMode(byte[] data, int expectedLength) throws DeviceAccessException {
+        synchronized (programmerLock) {
+            checkConnected();
+            enableProgrammerMode();
+            return sendProgrammerCommand(data, expectedLength);
+        }
+    }
+
+    private void enableProgrammerMode() {
+        if (!programmerModeEnabled.get()) {
+            busDataChannel.pause();
+            programmerModeEnabled.set(true);
+            programmerModeListeners.forEach(Programmer.ModeListener::programmerModeEnabled);
+        }
+    }
+
+    /**
+     * Device specific exchange of a programmer command.
+     *
+     * @param data           command bytes
+     * @param expectedLength number of bytes of the reply
+     * @return the complete reply
+     * @throws DeviceAccessException if the access fails or the reply is incomplete
+     */
+    protected abstract byte[] sendProgrammerCommand(byte[] data, int expectedLength) throws DeviceAccessException;
+
+    /**
+     * Device specific command to leave the programmer mode of the central unit.
+     *
+     * @throws DeviceAccessException if the central unit didn't leave the mode
+     */
+    protected abstract void tearDownProgrammerMode() throws DeviceAccessException;
+
+    /**
+     * Run the access to the device exclusively on the thread of the {@link BusDataChannel}, so it can't interleave
+     * with a running read or write task.
+     *
+     * @param access access to execute
+     * @return result of the access
+     * @throws DeviceAccessException if the channel is closed or the access fails
+     */
+    protected <T> T executeExclusive(Callable<T> access) throws DeviceAccessException {
+        BusDataChannel channel = busDataChannel;
+        if (channel == null) {
+            throw new DeviceAccessException("device not connected");
+        }
+        return channel.executeExclusive(access);
+    }
+
+    private void leaveProgrammerModeBeforeDisconnect() {
+        synchronized (programmerLock) {
+            if (programmerModeEnabled.get()) {
+                try {
+                    tearDownProgrammerMode();
+                } catch (DeviceAccessException | RuntimeException e) {
+                    log.error("can't leave the programmer mode before disconnect", e);
+                }
+                resetProgrammerMode();
+            }
+        }
+    }
+
+    private void resetProgrammerMode() {
+        if (programmerModeEnabled.compareAndSet(true, false)) {
+            programmerModeListeners.forEach(Programmer.ModeListener::programmerModeDisabled);
+        }
+    }
+
+    private class DeviceProgrammer implements Programmer {
+
+        private final Sx1Programmer sx1 = new FccSx1Programmer(AbstractDevice.this::executeInProgrammerMode);
+
+        @Override
+        public Sx1Programmer sx1() {
+            return sx1;
+        }
+
+        @Override
+        public boolean isModeEnabled() {
+            return programmerModeEnabled.get();
+        }
+
+        @Override
+        public void leaveMode() throws DeviceAccessException {
+            synchronized (programmerLock) {
+                if (programmerModeEnabled.get()) {
+                    // throws on failure, the mode stays enabled and the channel paused for a retry
+                    tearDownProgrammerMode();
+                    busDataChannel.resume();
+                    resetProgrammerMode();
+                }
+            }
+        }
+
+        @Override
+        public void addModeListener(ModeListener listener) {
+            programmerModeListeners.add(listener);
+        }
+
+        @Override
+        public void removeModeListener(ModeListener listener) {
+            programmerModeListeners.remove(listener);
+        }
+    }
+
 }

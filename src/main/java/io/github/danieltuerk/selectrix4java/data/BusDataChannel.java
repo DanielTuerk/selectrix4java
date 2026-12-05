@@ -2,6 +2,7 @@ package io.github.danieltuerk.selectrix4java.data;
 
 import io.github.danieltuerk.selectrix4java.bus.BusDataReceiver;
 import io.github.danieltuerk.selectrix4java.data.recording.BusDataRecorder;
+import io.github.danieltuerk.selectrix4java.device.DeviceAccessException;
 import io.github.danieltuerk.selectrix4java.device.serial.SerialPort;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,10 +11,12 @@ import java.util.Collections;
 import java.util.Deque;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.concurrent.Callable;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.LinkedBlockingDeque;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
@@ -63,7 +66,7 @@ public class BusDataChannel {
     /**
      * Flag to pause the channel.
      */
-    private transient boolean paused = false;
+    private volatile boolean paused = false;
 
     /**
      * Count of bus communication errors in a row.
@@ -179,6 +182,30 @@ public class BusDataChannel {
      */
     public void send(byte[] data, byte[] expectedAnswer) {
         queue.offer(new WriteTask(serialPort, data, expectedAnswer));
+    }
+
+    /**
+     * Execute the given access on the thread which also executes the read and write tasks. Waits for a running task
+     * to finish, so that only one request is open on the device at a time. Also works while the channel is paused.
+     *
+     * @param access access to execute
+     * @return result of the access
+     * @throws DeviceAccessException if the channel is closed or the access fails
+     */
+    public <T> T executeExclusive(Callable<T> access) throws DeviceAccessException {
+        try {
+            return serialTaskExecutor.submit(access).get();
+        } catch (RejectedExecutionException e) {
+            throw new DeviceAccessException("bus data channel is closed", e);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new DeviceAccessException("serial access interrupted", e);
+        } catch (ExecutionException e) {
+            if (e.getCause() instanceof DeviceAccessException cause) {
+                throw cause;
+            }
+            throw new DeviceAccessException("serial access failed", e);
+        }
     }
 
     /**

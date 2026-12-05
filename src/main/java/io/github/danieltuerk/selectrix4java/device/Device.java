@@ -56,6 +56,13 @@ public interface Device extends Serializable {
     }
 
     /**
+     * Programming of locomotive decoders by this device.
+     *
+     * @return the programmer, always the same instance
+     */
+    Programmer programmer();
+
+    /**
      * ID of the device.
      *
      * @return {@link String}
