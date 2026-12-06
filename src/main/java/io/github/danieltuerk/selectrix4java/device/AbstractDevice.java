@@ -472,6 +472,14 @@ public abstract class AbstractDevice implements Device, IsRecordable {
     protected abstract byte[] sendProgrammerCommand(byte[] data, int expectedLength) throws DeviceAccessException;
 
     /**
+     * Device specific query of the firmware version of the central unit.
+     *
+     * @return the complete reply of {@link FirmwareVersion#REPLY_LENGTH} bytes
+     * @throws DeviceAccessException if the access fails or the reply is incomplete
+     */
+    protected abstract byte[] queryFirmwareVersion() throws DeviceAccessException;
+
+    /**
      * Device specific command to leave the programmer mode of the central unit.
      *
      * @throws DeviceAccessException if the central unit didn't leave the mode
@@ -527,6 +535,14 @@ public abstract class AbstractDevice implements Device, IsRecordable {
         @Override
         public Sx2Programmer sx2() {
             return sx2;
+        }
+
+        @Override
+        public FirmwareVersion readFirmwareVersion() throws DeviceAccessException {
+            synchronized (programmerLock) {
+                checkConnected();
+                return FirmwareVersion.fromReply(queryFirmwareVersion());
+            }
         }
 
         @Override

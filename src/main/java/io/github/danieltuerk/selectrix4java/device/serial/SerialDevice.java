@@ -52,9 +52,11 @@ public class SerialDevice extends AbstractDevice {
      */
     public static final int DEFAULT_BAUD_RATE_STAERZ_INTERFACE = 19200;
     /**
-     * Timeout in ms for the reply of a programmer command.
+     * Timeout in ms for the reply of a programmer command. The central unit answers after the decoder was
+     * programmed: reading the SX1 base settings takes about 1.5 s, the extended settings about 11 s (measured with
+     * firmware 1.14). The interface documentation warns that DCC and MM take "very long".
      */
-    private static final int PROGRAMMER_TIMEOUT_MS = 5000;
+    private static final int PROGRAMMER_TIMEOUT_MS = 30000;
     private static final byte[] LEAVE_PROGRAMMER_MODE = {(byte) 0x83, 0, 0, 0, 0};
 
     /**
@@ -248,6 +250,12 @@ public class SerialDevice extends AbstractDevice {
     }
 
     @Override
+    protected byte[] queryFirmwareVersion() throws DeviceAccessException {
+        // exclusive on the serial thread: no bus read can interleave, also not while the bus isn't paused
+        return executeExclusive(() -> writeAndAwaitReply(new byte[]{(byte) 0x81}, 7));
+    }
+
+    @Override
     protected void tearDownProgrammerMode() throws DeviceAccessException {
         var reply = executeExclusive(() -> writeAndAwaitReply(LEAVE_PROGRAMMER_MODE, 3));
         if (!Arrays.equals(reply, new byte[3])) {
@@ -291,9 +299,9 @@ public class SerialDevice extends AbstractDevice {
     /**
      * Test main method to send commands by console and print the output.
      *
-     * @param args ignored
+     * @param ignoredArgs ignored
      */
-    public static void main(String[] args) {
+    static void main(String[] ignoredArgs) {
         List<SerialPortLister.PortInfo> list = SerialPortLister.list();
         var i = new AtomicInteger(1);
         log.info("available serial devices:\n{}",

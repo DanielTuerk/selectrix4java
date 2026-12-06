@@ -28,6 +28,16 @@ public interface Programmer {
     Sx2Programmer sx2();
 
     /**
+     * Ask the central unit for its firmware version (command {@code 0x81}). The interface documentation describes
+     * the firmware 1.05 or newer, some functions (e.g. the system format switch) need it. The query doesn't enable the programmer mode.
+     *
+     * @return firmware version
+     * @throws ProgrammerException   if the central unit doesn't reply properly
+     * @throws DeviceAccessException if the device can't be accessed
+     */
+    FirmwareVersion readFirmwareVersion() throws DeviceAccessException;
+
+    /**
      * @return {@code true} while the programmer mode is enabled and the bus communication is paused
      */
     boolean isModeEnabled();
