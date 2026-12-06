@@ -1,8 +1,10 @@
 package io.github.danieltuerk.selectrix4java.device.test;
 
 import io.github.danieltuerk.selectrix4java.device.DeviceAccessException;
+import io.github.danieltuerk.selectrix4java.device.FirmwareVersion;
 import io.github.danieltuerk.selectrix4java.device.ProgrammerException;
 import io.github.danieltuerk.selectrix4java.device.Sx1Decoder;
+import io.github.danieltuerk.selectrix4java.device.Sx1ExtendedDecoder;
 import org.junit.After;
 import org.junit.Assert;
 import org.junit.Before;
@@ -14,6 +16,9 @@ import org.junit.Test;
 public class ProgrammerModeTest {
 
     private static final Sx1Decoder FACTORY_SETTINGS = new Sx1Decoder(1, false, 5, 3, 2);
+
+    private static final Sx1ExtendedDecoder FACTORY_EXTENDED_SETTINGS =
+            new Sx1ExtendedDecoder(false, false, true, true, Sx1ExtendedDecoder.AuxChannel.NONE, 3);
 
     private RejectingProgrammerDevice device;
 
@@ -43,6 +48,24 @@ public class ProgrammerModeTest {
     }
 
     @Test
+    public void writtenExtendedSettingsCanBeRead() throws DeviceAccessException {
+        var sx1 = device.programmer().sx1();
+        Assert.assertEquals(FACTORY_EXTENDED_SETTINGS, sx1.readExtended());
+
+        var changed = new Sx1ExtendedDecoder(true, true, false, false, Sx1ExtendedDecoder.AuxChannel.AUX_WITH_MAPPING, 4);
+        sx1.writeExtended(changed);
+
+        Assert.assertEquals(changed, sx1.readExtended());
+        Assert.assertTrue(device.programmer().isModeEnabled());
+    }
+
+    @Test
+    public void firmwareVersionCanBeReadWithoutProgrammerMode() throws DeviceAccessException {
+        Assert.assertEquals(new FirmwareVersion(1, 5), device.programmer().readFirmwareVersion());
+        Assert.assertFalse(device.programmer().isModeEnabled());
+    }
+
+    @Test
     public void writtenSx2ParameterCanBeRead() throws DeviceAccessException {
         var sx2 = device.programmer().sx2();
         Assert.assertEquals(10, sx2.read(2));
@@ -54,7 +77,7 @@ public class ProgrammerModeTest {
     }
 
     @Test
-    public void invalidValuesDontEnableMode() throws DeviceAccessException {
+    public void invalidValuesDontEnableMode() {
         Assert.assertThrows(IllegalArgumentException.class,
                 () -> device.programmer().sx1().write(FACTORY_SETTINGS.withAddress(0)));
 

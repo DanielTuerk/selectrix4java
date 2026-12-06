@@ -46,6 +46,11 @@ public class TestDevice extends AbstractDevice {
             102, (byte) 160));
 
     /**
+     * Extended settings (PAR) of the simulated SX1 decoder, preset with the factory settings: V=4, A=1, I=3.
+     */
+    private volatile byte sx1ExtendedParameter = (byte) 0x8C;
+
+    /**
      * Create test device with the given id.
      *
      * @param deviceId id of the simulated device
@@ -138,10 +143,23 @@ public class TestDevice extends AbstractDevice {
     }
 
     @Override
+    protected byte[] queryFirmwareVersion() {
+        // example of the interface documentation: firmware 1.05
+        return new byte[]{0x61, 0x00, 0x01, 0x00, 0x05, 0x01, (byte) 0xE0};
+    }
+
+    @Override
     protected byte[] sendProgrammerCommand(byte[] data, int expectedLength) {
         // read of a SX1 decoder: reply the factory settings (address 01, one part stop, vmax 5, afb 3, impulse 2)
         if (data.length > 1 && data[1] == (byte) 0xC1) {
             return Arrays.copyOf(new byte[]{0x02, 0x01, 0x5D}, expectedLength);
+        }
+        // read and write of the extended settings of a SX1 decoder
+        if (data.length == 5 && data[1] == (byte) 0xC7) {
+            return Arrays.copyOf(new byte[]{0x02, 0x00, sx1ExtendedParameter}, expectedLength);
+        }
+        if (data.length == 5 && data[1] == (byte) 0xCF) {
+            sx1ExtendedParameter = data[3];
         }
         // read and write of a SX2 parameter
         if (data.length == 5 && data[1] == (byte) 0xC2) {
