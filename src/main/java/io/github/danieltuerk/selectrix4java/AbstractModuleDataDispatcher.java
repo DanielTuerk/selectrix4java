@@ -1,17 +1,20 @@
 package io.github.danieltuerk.selectrix4java;
 
-import java.util.ArrayList;
 import java.util.Collection;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Dispatcher for calls of the registered listeners.
+ * <p>
+ * Listeners are called from the consumer threads of the bus while others are added or removed, so the collection is
+ * thread-safe and a call iterates a snapshot of the listeners.
  *
  * @param <T> type of the registered listeners
  * @author Daniel Tuerk
  */
 public class AbstractModuleDataDispatcher<T> {
 
-    private final Collection<T> listeners = new ArrayList<>();
+    private final Collection<T> listeners = new CopyOnWriteArrayList<>();
 
     /**
      * Create new dispatcher without registered listeners.
